@@ -64,6 +64,9 @@ basic_options_list = [
     "base.scan_list",
     # "selected_experiment_name",
     "base.folder",
+    "base.output_folder",
+    "base.data_source",
+    "base.reconstruction_index",
     "dat_file_path",
     "mda_folder",
     "angles_file_path",
@@ -71,7 +74,12 @@ basic_options_list = [
 
 
 file_dialog_fields = ["dat_file_path"]
-folder_dialog_fields = ["base.parent_projections_folder", "mda_folder", "base.folder"]
+folder_dialog_fields = [
+    "base.parent_projections_folder",
+    "mda_folder",
+    "base.folder",
+    "base.output_folder",
+]
 open_panels_list = ["base"]
 
 # T = TypeVar("T", bound=Union[StandardData, dict[str, StandardData]])
