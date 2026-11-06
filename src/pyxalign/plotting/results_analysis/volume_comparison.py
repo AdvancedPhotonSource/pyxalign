@@ -21,6 +21,8 @@ def plot_slice_comparison_with_insets(
     inset_loc: str = "upper right",
     scalebar_fractional_width: float = 0.15,
     append_title_list: Optional[list[str]] = None,
+    include_resolution_in_title: bool = True,
+    title_fontsize: Optional[Union[int, float, str]] = None,
     clim: Optional[list[float]] = None,
     clim_mult_list: Optional[list[tuple[float]]] = None,
     colorbar: bool = False,
@@ -74,6 +76,15 @@ def plot_slice_comparison_with_insets(
         append_title_list (Optional[list[str]]):
             Additional strings to append to each subplot title. If None, no
             extra text is appended. Defaults to None.
+        include_resolution_in_title (bool):
+            If True, each subplot title starts with the corresponding pixel
+            size (e.g. "$\\nu$ = 12.0 nm"). If False, the pixel size is
+            omitted and the title contains only the entry from
+            `append_title_list` (if any). Defaults to True.
+        title_fontsize (Optional[Union[int, float, str]]):
+            Font size of the subplot titles, given either in points or as a
+            Matplotlib size string (e.g. "small", "large"). If None, the
+            Matplotlib default is used. Defaults to None.
         clim_mult_list (Optional[list[tuple[float, float]]]):
             Multipliers for adjusting the colormap intensity range per
             subplot as (low_mul, high_mul). If None, uses default
@@ -126,10 +137,13 @@ def plot_slice_comparison_with_insets(
             plt.axis("off")
             continue
 
-        plot_title = rf"$\nu$ = {pixel_sizes[i] * 1e9:.1f} nm"
+        plot_title = ""
+        if include_resolution_in_title:
+            plot_title += rf"$\nu$ = {pixel_sizes[i] * 1e9:.1f} nm"
         if append_title_list is not None:
             plot_title += f"{append_title_list[i]}"
-        plt.title(plot_title)
+        if plot_title:
+            plt.title(plot_title, fontsize=title_fontsize)
         # pick exact pixel center on the shown (large-cropped) image
         outer_crop_width_px = int(outer_crop_width_m / pixel_sizes[i])
         zoom_width_px = int(zoom_width_m / pixel_sizes[i])
