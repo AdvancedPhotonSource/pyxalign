@@ -13,6 +13,7 @@ from pyxalign.interactions.mask import launch_mask_builder
 from pyxalign.interactions.options.options_editor import BasicOptionsEditor
 from pyxalign.interactions.reconstruction_parameter_tuner import ReconstructionParameterTuner
 from pyxalign.interactions.roi_selector import launch_mask_selection_from_roi
+from pyxalign.interactions.volume_size_mask import launch_volume_size_mask_builder
 from pyxalign.interactions.utils.loading_display_tools import loading_bar_wrapper
 from pyxalign.interactions.utils.misc import switch_to_matplotlib_qt_backend
 from pyxalign.io.utils import load_list_of_arrays_or_str
@@ -63,6 +64,15 @@ from pyxalign.timing.timer_utils import timer
 import pyqtgraph as pg
 
 color_list = list(matplotlib.colors.XKCD_COLORS.values())
+
+# Name of the `ProjectionOptions` attribute holding the options that
+# were used to build the masks of each mask source.
+_MASK_OPTIONS_BY_SOURCE = {
+    enums.MaskSource.PROBE_POSITIONS: "mask_from_positions",
+    enums.MaskSource.ROI: "masks_from_roi",
+    enums.MaskSource.MORPHOLOGY: "masks_from_morphology",
+    enums.MaskSource.VOLUME_SIZE: "masks_from_volume_size",
+}
 
 
 
@@ -506,6 +516,10 @@ class ProjectionViewer(MultiThreadedWidget):
                 open_mask_creation_button.setDisabled(True)
             open_mask_from_roi_button = QPushButton("Get Masks from ROI")
             open_mask_from_roi_button.clicked.connect(self.open_mask_from_roi_window)
+            open_mask_from_volume_size_button = QPushButton("Get Masks from Volume Size")
+            open_mask_from_volume_size_button.clicked.connect(
+                self.open_mask_from_volume_size_window
+            )
             # create button for updating reconstruction parameters
             open_reconstruction_tuner_button = QPushButton("3D Volume Reconstruction Tool")
             open_reconstruction_tuner_button.clicked.connect(self.open_reconstruction_parameter_tuner)
@@ -546,6 +560,7 @@ class ProjectionViewer(MultiThreadedWidget):
             )
             push_button_layout.addWidget(open_mask_creation_button)
             push_button_layout.addWidget(open_mask_from_roi_button)
+            push_button_layout.addWidget(open_mask_from_volume_size_button)
             push_button_layout.addWidget(
                 QLabel("Analysis:"), alignment=Qt.AlignCenter
             )
@@ -699,6 +714,15 @@ class ProjectionViewer(MultiThreadedWidget):
         self.mask_gui.masks_created.connect(self.on_masks_created)
         self.mask_gui.destroyed.connect(lambda: setattr(self, "mask_gui", None))
 
+    def open_mask_from_volume_size_window(self):
+        self._close_mask_gui()
+        self.mask_gui = launch_volume_size_mask_builder(
+            self.projections,
+            wait_until_closed=False,
+        )
+        self.mask_gui.masks_created.connect(self.on_masks_created)
+        self.mask_gui.destroyed.connect(lambda: setattr(self, "mask_gui", None))
+
     def _close_mask_gui(self):
         """Close and discard any open mask GUI, handling the case where the
         C++ widget has already been deleted by WA_DeleteOnClose."""
@@ -715,8 +739,10 @@ class ProjectionViewer(MultiThreadedWidget):
         self.update_array_selector()
         self.update_arrays()
         self.array_viewer.refresh_frame()
-        print("Updated settings of mask_from_positions:")
-        print_options(self.projections.options.mask_from_positions)
+        mask_options = _MASK_OPTIONS_BY_SOURCE.get(self.projections.mask_source)
+        if mask_options is not None:
+            print(f"Updated settings of {mask_options}:")
+            print_options(getattr(self.projections.options, mask_options))
 
     def update_array_selector(self):
         add_masks = self.projections.masks is not None and (

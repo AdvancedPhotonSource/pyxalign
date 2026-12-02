@@ -127,6 +127,40 @@ class ProbePositionMaskOptions(BaseOptions):
 
     probe: SimulatedProbeOptions = field(default_factory=SimulatedProbeOptions)
 
+
+@dataclasses.dataclass
+class VolumeSizeMaskOptions(BaseOptions):
+    """
+    Options for building projection masks from the size of the
+    reconstructed volume. The masked region corresponds to the detector
+    pixels whose rays pass entirely through the volume, excluding the
+    fading edges and the empty region outside of the volume.
+    """
+
+    shape: enums.VolumeMaskShape = enums.VolumeMaskShape.CYLINDER
+    """
+    Shape of the reconstructed volume that the masks are built from.
+    """
+
+    sample_thickness: Optional[float] = None
+    """
+    Thickness of the volume in meters. If `None`, the value in 
+    `ProjectionOptions.experiment.sample_thickness` is used.
+    """
+
+    volume_width: Optional[float] = None
+    """
+    Width of the volume in meters. If `None`, the width implied by
+    `ProjectionOptions.volume_width` and the projection width is used.
+    """
+
+    threshold: float = 0.99
+    """
+    Masks are set to 1 where the path length through the volume is above
+    `threshold` times the maximum path length, and 0 elsewhere.
+    """
+
+
 @dataclasses.dataclass
 class FSCOptions(BaseOptions):
     """Options for calculating the fourier shell correlation of a volume"""
@@ -178,6 +212,15 @@ class ProjectionOptions(BaseOptions):
     """
 
     masks_from_roi: ROIOptions = field(default_factory=ROIOptions)
+
+    masks_from_volume_size: VolumeSizeMaskOptions = field(
+        default_factory=VolumeSizeMaskOptions
+    )
+    """
+    Options used by the `Projections` method `get_masks_from_volume_size`.
+    These options are also used by the GUI tool for building masks from
+    the reconstructed volume size.
+    """
 
     masks_from_morphology: MorphologicalMaskOptions = field(
         default_factory=MorphologicalMaskOptions

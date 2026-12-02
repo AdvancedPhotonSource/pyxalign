@@ -1,4 +1,5 @@
-from typing import List, Optional, Union
+from typing import List, Optional, Sequence, Union
+import astra
 import cupy as cp
 import numpy as np
 import scipy
@@ -11,10 +12,10 @@ import copy
 from scipy.ndimage import distance_transform_edt
 from tqdm import tqdm
 from contextlib import nullcontext
-from pyxalign import gpu_utils
-from pyxalign.api.enums import RoundType
+from pyxalign import gpu_utils, reconstruct
+from pyxalign.api.enums import RoundType, VolumeMaskShape
 from pyxalign.api.options.device import DeviceOptions
-from pyxalign.api.options.projections import SimulatedProbeOptions
+from pyxalign.api.options.projections import SimulatedProbeOptions, VolumeSizeMaskOptions
 from pyxalign.api.options.roi import ROIOptions, ROIType
 from pyxalign.gpu_wrapper import device_handling_wrapper
 
@@ -428,3 +429,152 @@ def get_masks_from_roi(roi_options: ROIOptions, array_3d_size: tuple) -> np.ndar
         raise NotImplementedError("Elliptical ROI not yet supported")
     return masks
 
+
+
+def get_volume_dimensions_in_pixels(
+    options: VolumeSizeMaskOptions,
+    default_thickness: float,
+    default_width: float,
+    pixel_size: float,
+) -> np.ndarray:
+    """
+    Resolve the volume dimensions used for building masks from the
+    volume size.
+
+    Args:
+        options (VolumeSizeMaskOptions): Options holding the volume
+            width and sample thickness in meters. Values that are `None`
+            fall back to the corresponding default argument.
+        default_thickness (float): Sample thickness in meters used when
+            `options.sample_thickness` is `None`.
+        default_width (float): Volume width in meters used when
+            `options.volume_width` is `None`.
+        pixel_size (float): Size of a projection pixel in meters.
+
+    Returns:
+        Volume dimensions in pixels as `[width, width, thickness]`,
+        matching the ordering of
+        `Projections.reconstructed_object_dimensions`.
+    """
+    thickness = options.sample_thickness
+    if thickness is None:
+        thickness = default_thickness
+    width = options.volume_width
+    if width is None:
+        width = default_width
+    n_pix = np.array([width, width, thickness]) / pixel_size
+    return np.ceil(n_pix).astype(int)
+
+
+def get_volume_window(n_pix: Sequence[int], shape: VolumeMaskShape) -> np.ndarray:
+    """
+    Create a volume filled with ones in the region that is considered to
+    be part of the reconstructed object.
+
+    Args:
+        n_pix (Sequence[int]): Volume dimensions in pixels, ordered as
+            `[width, width, thickness]`.
+        shape (VolumeMaskShape): Shape of the filled region. A cylinder
+            is inscribed in the volume array, matching the circular
+            window applied to reconstructions, while a box fills the
+            entire array.
+
+    Returns:
+        Volume of shape `(thickness, width, width)`, which is the array
+        ordering expected by the astra geometry.
+    """
+    array_shape = (int(n_pix[2]), int(n_pix[0]), int(n_pix[1]))
+    if shape == VolumeMaskShape.BOX:
+        return np.ones(array_shape, dtype=r_type)
+    elif shape == VolumeMaskShape.CYLINDER:
+        x_coordinates = np.arange(array_shape[2]) - (array_shape[2] - 1) / 2
+        y_coordinates = np.arange(array_shape[1]) - (array_shape[1] - 1) / 2
+        X, Y = np.meshgrid(x_coordinates, y_coordinates)
+        radius = min(array_shape[1], array_shape[2]) / 2
+        circle = (X**2 + Y**2) <= radius**2
+        return np.repeat(circle[None].astype(r_type), array_shape[0], axis=0)
+    else:
+        raise ValueError(f"Unsupported volume mask shape: {shape}")
+
+
+@timer()
+def get_masks_from_volume_dimensions(
+    n_pix: Sequence[int],
+    shape: VolumeMaskShape,
+    threshold: float,
+    projection_size: Sequence[int],
+    angles: np.ndarray,
+    center_of_rotation: np.ndarray,
+    lamino_angle: float,
+    tilt_angle: float = 0.0,
+    skew_angle: float = 0.0,
+    forward_project_gpu_indices: Sequence[int] = (0,),
+    return_path_lengths: bool = False,
+) -> np.ndarray:
+    """
+    Build projection masks from the size of the reconstructed volume.
+
+    A volume filled with ones is forward projected through the
+    laminography geometry, which gives the path length of each detector
+    ray through the volume. Rays that pass entirely through the volume
+    have the maximum path length, so thresholding the normalized path
+    length keeps only the regions of each projection that correspond to
+    a fully filled part of the volume. The fading edges of the
+    projection and the empty region outside of the volume are excluded.
+
+    Args:
+        n_pix (Sequence[int]): Volume dimensions in pixels, ordered as
+            `[width, width, thickness]`.
+        shape (VolumeMaskShape): Shape of the filled volume region.
+        threshold (float): Masks are set to 1 where the normalized path
+            length is above this value and 0 elsewhere.
+        projection_size (Sequence[int]): Size of a single projection in
+            pixels, ordered as `(rows, columns)`.
+        angles (np.ndarray): Projection angles in degrees, including any
+            geometry angle offset.
+        center_of_rotation (np.ndarray): Center of rotation in pixels.
+        lamino_angle (float): Laminography angle in degrees.
+        tilt_angle (float): Detector tilt angle in degrees.
+        skew_angle (float): Detector skew angle in degrees.
+        forward_project_gpu_indices (Sequence[int]): GPU indices used by
+            astra for the forward projection.
+        return_path_lengths (bool): If `True`, the path lengths
+            normalized by their maximum value are returned instead of
+            the binary masks.
+
+    Returns:
+        Array of shape `(len(angles), *projection_size)` containing the
+        binary masks, or the normalized path lengths when
+        `return_path_lengths` is `True`.
+    """
+    volume_window = get_volume_window(n_pix, shape)
+
+    scan_geometry_config, vectors = reconstruct.get_astra_reconstructor_geometry(
+        size=projection_size,
+        angles=angles,
+        n_pix=n_pix,
+        center_of_rotation=center_of_rotation,
+        lamino_angle=lamino_angle,
+        tilt_angle=tilt_angle,
+        skew_angle=skew_angle,
+    )
+    object_geometries = reconstruct.get_object_geometries(scan_geometry_config, vectors)
+
+    device = cp.cuda.Device()
+    astra.set_gpu_index(list(forward_project_gpu_indices))
+    cp.cuda.Device(device).use()
+    path_lengths, sino_id = reconstruct.get_forward_projection(
+        reconstruction=volume_window,
+        object_geometries=object_geometries,
+        return_id=True,
+    )
+    astra.data3d.delete(sino_id)
+    cp.cuda.Device(device).use()
+
+    path_lengths = np.ascontiguousarray(path_lengths, dtype=r_type)
+    maximum_path_length = path_lengths.max()
+    if maximum_path_length > 0:
+        path_lengths /= maximum_path_length
+    if return_path_lengths:
+        return path_lengths
+    return clip_masks(path_lengths, threshold)

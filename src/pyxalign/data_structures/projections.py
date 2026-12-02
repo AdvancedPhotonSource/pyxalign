@@ -43,7 +43,9 @@ from pyxalign.transformations.helpers import force_rectangular_roi_in_bounds
 from pyxalign.mask import (
     build_masks_from_threshold,
     get_masks_from_roi,
+    get_masks_from_volume_dimensions,
     get_simulated_probe_for_masks,
+    get_volume_dimensions_in_pixels,
 )
 from pyxalign.io.utils import load_list_of_arrays_or_str
 from pyxalign.io.save import save_generic_data_structure_to_h5
@@ -437,6 +439,71 @@ class Projections:
         self.mask_source = MaskSource.ROI
         print("Updated masks, used mask ROI options:")
         print_options(updated_roi_options, include_class_name=False)
+
+    @property
+    def default_volume_width_meters(self) -> float:
+        """Width of the reconstructed volume in meters."""
+        return self.reconstructed_object_dimensions[0] * self.pixel_size
+
+    def get_volume_dimensions_for_masks(self) -> np.ndarray:
+        """
+        Get the volume dimensions used to build masks from the volume
+        size, resolving any values left unset in
+        `self.options.masks_from_volume_size`.
+
+        Returns:
+            Volume dimensions in pixels as `[width, width, thickness]`.
+        """
+        return get_volume_dimensions_in_pixels(
+            options=self.options.masks_from_volume_size,
+            default_thickness=self.options.experiment.sample_thickness,
+            default_width=self.default_volume_width_meters,
+            pixel_size=self.pixel_size,
+        )
+
+    @timer()
+    def get_masks_from_volume_size(self, return_path_lengths: bool = False) -> Optional[np.ndarray]:
+        """
+        Create masks using the parameters in
+        `self.options.masks_from_volume_size`. The masks mark the
+        regions of each projection where the rays pass entirely through
+        the reconstructed volume, excluding the fading edges of the
+        projection and the empty region outside of the volume.
+
+        To launch the interactive gui for this function, use:
+            `gui = pyxalign.gui.launch_volume_size_mask_builder(projections)`.
+
+        Args:
+            return_path_lengths (bool): If `True`, the normalized path
+                lengths through the volume are returned instead of being
+                thresholded and stored in `self.masks`.
+
+        Returns:
+            The normalized path lengths when `return_path_lengths` is
+            `True`, otherwise `None`.
+        """
+        options = self.options.masks_from_volume_size
+        geometry_options = self.options.reconstruct.geometry
+        path_lengths_or_masks = get_masks_from_volume_dimensions(
+            n_pix=self.get_volume_dimensions_for_masks(),
+            shape=options.shape,
+            threshold=options.threshold,
+            projection_size=self.size,
+            angles=self.angles + geometry_options.angle_offset,
+            center_of_rotation=self.center_of_rotation,
+            lamino_angle=self.options.experiment.laminography_angle,
+            tilt_angle=geometry_options.tilt_angle,
+            skew_angle=geometry_options.skew_angle,
+            forward_project_gpu_indices=self.options.reconstruct.astra.forward_project_gpu_indices,
+            return_path_lengths=return_path_lengths,
+        )
+        if return_path_lengths:
+            return path_lengths_or_masks
+        self.masks = path_lengths_or_masks
+        self.mask_source = MaskSource.VOLUME_SIZE
+        print("Updated masks, used volume size mask options:")
+        print_options(options, include_class_name=False)
+        return None
 
     def drop_projections(self, remove_scans: list[int], repin_array: bool = False):
         "Permanently remove specific projections from object"
