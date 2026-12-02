@@ -83,19 +83,31 @@ class VolumeWidthOptions(BaseOptions):
 
     use_custom_width: bool = False
     """
-    Determines if `multiplier` is used to change the reconstructed 
-    volume width or not.
+    Determines if the reconstructed volume width is set by this class
+    (using `width_type`) or defaults to the projection width.
     """
 
     width_type: enums.VolumeWidthTypes = enums.VolumeWidthTypes.MULTIPLIER
+    """
+    Selects which field defines the custom width: `multiplier` for
+    `VolumeWidthTypes.MULTIPLIER`, or `width_meters` for
+    `VolumeWidthTypes.METERS`.
+    """
 
     multiplier: float = 1
     """
-    If `use_custom_width` is `True`, the reconstructed volume size is 
+    If `use_custom_width` is `True` and `width_type` is 
+    `VolumeWidthTypes.MULTIPLIER`, the reconstructed volume size is 
     equal to the projection width multiplied by `multiplier`.
     """
 
     width_meters: Optional[float] = None
+    """
+    If `use_custom_width` is `True` and `width_type` is 
+    `VolumeWidthTypes.METERS`, the reconstructed volume width is this 
+    physical width divided by the projection pixel size. Must be a 
+    positive number when that width type is selected.
+    """
 
 
 @dataclasses.dataclass

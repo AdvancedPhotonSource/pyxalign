@@ -442,12 +442,15 @@ class ReconstructionParameterTuner(QWidget):
         self.width_meters_spinbox.setMinimum(0.0)
         self.width_meters_spinbox.setMaximum(1.0)
         self.width_meters_spinbox.setSingleStep(1e-6)
-        # Handle None value
+        # Fall back to the projection width so the meters width type is usable
+        # as soon as it is selected, instead of starting at an invalid zero.
         width_meters_value = self.phase_projections.options.volume_width.width_meters
-        if width_meters_value is not None:
-            self.width_meters_spinbox.setValue(width_meters_value)
-        else:
-            self.width_meters_spinbox.setValue(0.0)
+        if width_meters_value is None:
+            width_meters_value = (
+                self.phase_projections.data.shape[2] * self.phase_projections.pixel_size
+            )
+            self.phase_projections.options.volume_width.width_meters = width_meters_value
+        self.width_meters_spinbox.setValue(width_meters_value)
         self.width_meters_spinbox.setStyleSheet("font-size: 11pt;")
         self.width_meters_spinbox.valueChanged.connect(self.on_width_meters_changed)
         self.width_meters_layout.addWidget(self.width_meters_label)

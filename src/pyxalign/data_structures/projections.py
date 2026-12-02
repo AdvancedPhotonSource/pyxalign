@@ -196,12 +196,46 @@ class Projections:
         # calculate volume size
         n_lateral_pixels = self.data.shape[2]
         if self.options.volume_width.use_custom_width:
-            n_lateral_pixels *= self.options.volume_width.multiplier
+            n_lateral_pixels = self._custom_lateral_width_in_pixels(n_lateral_pixels)
         n_pix = np.array(
             [n_lateral_pixels, n_lateral_pixels, sample_thickness / self.pixel_size]
         )
         # n_pix = round_to_divisor(n_pix, "ceil", divisor)
         return np.ceil(n_pix).astype(int)
+
+    def _custom_lateral_width_in_pixels(self, projection_width_pixels: int) -> float:
+        """Compute the custom reconstruction width, in pixels.
+
+        The width is specified either as a multiple of the projection width or
+        as a physical width in meters, depending on
+        `options.volume_width.width_type`.
+
+        Args:
+            projection_width_pixels: Width of the projections, in pixels, used
+                as the reference for the `MULTIPLIER` width type.
+
+        Returns:
+            The reconstructed volume width in pixels (not yet rounded).
+
+        Raises:
+            ValueError: If the `METERS` width type is selected but
+                `options.volume_width.width_meters` is not a positive number,
+                or if the width type is not recognized.
+        """
+        volume_width = self.options.volume_width
+        if volume_width.width_type == enums.VolumeWidthTypes.MULTIPLIER:
+            return projection_width_pixels * volume_width.multiplier
+        if volume_width.width_type == enums.VolumeWidthTypes.METERS:
+            if volume_width.width_meters is None or volume_width.width_meters <= 0:
+                raise ValueError(
+                    "options.volume_width.width_meters must be a positive number "
+                    f"when width_type is {enums.VolumeWidthTypes.METERS}, but it is "
+                    f"{volume_width.width_meters}."
+                )
+            return volume_width.width_meters / self.pixel_size
+        raise ValueError(
+            f"Unrecognized volume width type: {volume_width.width_type}."
+        )
 
     @property
     def size(self):
