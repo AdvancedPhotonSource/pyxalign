@@ -58,6 +58,18 @@ class Volume:
     def n_layers(self):
         return self.projections.reconstructed_object_dimensions[2]
 
+    @property
+    def reconstruction_angles(self) -> np.ndarray:
+        """Projection angles shifted by the configured geometry angle offset.
+
+        Returns:
+            The projections' angles (degrees) plus
+            ``options.geometry.angle_offset``. Used wherever the astra
+            geometry is built so that forward and back projections stay
+            consistent with each other.
+        """
+        return self.projections.angles + self.options.geometry.angle_offset
+
     def intialize_astra_reconstructor_inputs(self, n_pix: Optional[Sequence[int]] = None) -> tuple:
         if self.options.exclude_scans is not None:
             idx_reconstruct = [
@@ -65,10 +77,10 @@ class Volume:
                 for i, scan in enumerate(self.projections.scan_numbers)
                 if scan not in self.options.exclude_scans
             ]
-            angles = self.projections.angles[idx_reconstruct]
+            angles = self.reconstruction_angles[idx_reconstruct]
         else:
             idx_reconstruct = None
-            angles = self.projections.angles
+            angles = self.reconstruction_angles
         if n_pix is None:
             n_pix = self.projections.reconstructed_object_dimensions
         scan_geometry_config, vectors = reconstruct.get_astra_reconstructor_geometry(
@@ -216,7 +228,7 @@ class Volume:
         r, scan_geometry_config, vectors = sart_prepare(
             volume=sart_input_volume,
             projection_size=self.projections.size,
-            angles=self.projections.angles,
+            angles=self.reconstruction_angles,
             reconstruction_size=np.roll(sart_input_volume.shape, -1),
             center_of_rotation=self.projections.center_of_rotation,
             laminography_angle=self.experiment_options.laminography_angle,

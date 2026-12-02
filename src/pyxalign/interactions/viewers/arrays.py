@@ -172,6 +172,7 @@ class ApplySavedAlignmentShiftDialog(QDialog):
         self.skew_angle = None
         self.lamino_angle = None
         self.sample_thickness = None
+        self.angle_offset = None
 
         self.setup_ui()
 
@@ -228,11 +229,17 @@ class ApplySavedAlignmentShiftDialog(QDialog):
         self.skew_angle_label = QLabel("N/A")
         self.lamino_angle_label = QLabel("N/A")
         self.sample_thickness_label = QLabel("N/A")
+        self.angle_offset_label = QLabel("N/A")
+        self.angle_offset_label.setToolTip(
+            "Only applied to the current projections if it is present in "
+            "the file and nonzero."
+        )
 
         params_layout.addRow("Tilt Angle:", self.tilt_angle_label)
         params_layout.addRow("Skew Angle:", self.skew_angle_label)
         params_layout.addRow("Laminography Angle:", self.lamino_angle_label)
         params_layout.addRow("Sample Thickness:", self.sample_thickness_label)
+        params_layout.addRow("Angle Offset:", self.angle_offset_label)
 
         geometry_layout.addLayout(params_layout)
 
@@ -299,12 +306,25 @@ class ApplySavedAlignmentShiftDialog(QDialog):
                 self.skew_angle = F[group]["options/reconstruct/geometry/skew_angle"][()]
                 self.lamino_angle = F[group]["options/experiment/laminography_angle"][()]
                 self.sample_thickness = F[group]["options/experiment/sample_thickness"][()]
+                # Files written before the angle offset option existed
+                # don't have this dataset.
+                angle_offset_dataset = F[group].get(
+                    "options/reconstruct/geometry/angle_offset"
+                )
+                self.angle_offset = (
+                    None if angle_offset_dataset is None else angle_offset_dataset[()]
+                )
 
                 # Update the display labels
                 self.tilt_angle_label.setText(f"{self.tilt_angle:.6f}")
                 self.skew_angle_label.setText(f"{self.skew_angle:.6f}")
                 self.lamino_angle_label.setText(f"{self.lamino_angle:.6f}")
                 self.sample_thickness_label.setText(f"{self.sample_thickness:.6e}")
+                self.angle_offset_label.setText(
+                    "N/A (not in file)"
+                    if self.angle_offset is None
+                    else f"{self.angle_offset:.6f}"
+                )
 
                 # Load and plot alignment shifts
                 angles = F[group]["angles"][()]
@@ -344,10 +364,12 @@ class ApplySavedAlignmentShiftDialog(QDialog):
             self.skew_angle = None
             self.lamino_angle = None
             self.sample_thickness = None
+            self.angle_offset = None
             self.tilt_angle_label.setText("N/A")
             self.skew_angle_label.setText("N/A")
             self.lamino_angle_label.setText("N/A")
             self.sample_thickness_label.setText("N/A")
+            self.angle_offset_label.setText("N/A")
 
     def apply_shift(self):
         """Apply the saved alignment shift with the selected parameters."""
@@ -388,6 +410,11 @@ class ApplySavedAlignmentShiftDialog(QDialog):
                 self.projections.options.experiment.laminography_angle = self.lamino_angle
                 self.projections.options.experiment.sample_thickness = self.sample_thickness
                 print("Applied geometry parameters from file to projections.")
+
+            # The angle offset is applied by load_and_stage_shift above
+            # (only when the file has a nonzero one); just report it.
+            if self.angle_offset is not None and self.angle_offset != 0:
+                print(f"Applied angle offset of {self.angle_offset:.6f} deg from file.")
 
             # Refresh the array_viewer
             self.array_viewer.reinitialize_all(

@@ -534,10 +534,33 @@ class ReconstructionParameterTuner(QWidget):
         skew_angle_layout.addWidget(self.skew_angle_spinbox)
         skew_angle_layout.addStretch()
 
+        # Angle offset spinbox
+        angle_offset_layout = QHBoxLayout()
+        angle_offset_label = QLabel("Angle Offset (degrees):")
+        angle_offset_label.setStyleSheet("font-size: 11pt;")
+        self.angle_offset_spinbox = QDoubleSpinBox()
+        self.angle_offset_spinbox.setDecimals(6)
+        self.angle_offset_spinbox.setMinimum(-360.0)
+        self.angle_offset_spinbox.setMaximum(360.0)
+        self.angle_offset_spinbox.setSingleStep(0.1)
+        self.angle_offset_spinbox.setValue(
+            self.phase_projections.options.reconstruct.geometry.angle_offset
+        )
+        self.angle_offset_spinbox.setToolTip(
+            "Rotates the reconstructed volume by adding this offset to the "
+            "projection angles. The projections themselves are unchanged."
+        )
+        self.angle_offset_spinbox.setStyleSheet("font-size: 11pt;")
+        self.angle_offset_spinbox.valueChanged.connect(self.on_angle_offset_changed)
+        angle_offset_layout.addWidget(angle_offset_label)
+        angle_offset_layout.addWidget(self.angle_offset_spinbox)
+        angle_offset_layout.addStretch()
+
         # Add angle controls to geometry group layout
         geom_layout.addLayout(lamino_angle_layout)
         geom_layout.addLayout(tilt_angle_layout)
         geom_layout.addLayout(skew_angle_layout)
+        geom_layout.addLayout(angle_offset_layout)
         geom_group.setLayout(geom_layout)
 
         # Add method, size, cor, and geometry groups to basic tab
@@ -565,6 +588,7 @@ class ReconstructionParameterTuner(QWidget):
                 "astra.algorithm_type",
                 "geometry.tilt_angle",
                 "geometry.skew_angle",
+                "geometry.angle_offset",
                 "geometry",
             ],
             open_panels_list=["astra", "geometry"],
@@ -862,6 +886,10 @@ class ReconstructionParameterTuner(QWidget):
     def on_skew_angle_changed(self, value: float):
         """Update skew angle when spinbox value changes."""
         self.phase_projections.options.reconstruct.geometry.skew_angle = value
+
+    def on_angle_offset_changed(self, value: float):
+        """Update the reconstruction angle offset when spinbox value changes."""
+        self.phase_projections.options.reconstruct.geometry.angle_offset = value
 
     def open_point_selector(self):
         """Open the point selector window for selecting center of rotation."""

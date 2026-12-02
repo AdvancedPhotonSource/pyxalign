@@ -798,6 +798,14 @@ class Projections:
             reference_lamino_angle = F[group]["options/experiment/laminography_angle"][()]
             reference_tilt_angle = F[group]["options/reconstruct/geometry/tilt_angle"][()]
             reference_skew_angle = F[group]["options/reconstruct/geometry/skew_angle"][()]
+            # Files written before the angle offset option existed don't
+            # have this dataset.
+            angle_offset_dataset = F[group].get(
+                "options/reconstruct/geometry/angle_offset"
+            )
+            reference_angle_offset = (
+                None if angle_offset_dataset is None else angle_offset_dataset[()]
+            )
         reference_shift = np.sum(past_shifts, 0).astype(r_type)
         # get new shift and scan numbers to drop
         shared_scan_numbers, new_shift = get_shift_from_different_resolution_alignment(
@@ -850,6 +858,11 @@ class Projections:
             self.options.reconstruct.geometry.skew_angle = reference_skew_angle
             self.options.experiment.laminography_angle = reference_lamino_angle
             self.options.experiment.sample_thickness = reference_sample_thickness
+
+        # A zero angle offset in the reference file is treated as "not
+        # set", so it never overwrites an offset already configured here.
+        if reference_angle_offset is not None and reference_angle_offset != 0:
+            self.options.reconstruct.geometry.angle_offset = reference_angle_offset
 
         return new_shift
 

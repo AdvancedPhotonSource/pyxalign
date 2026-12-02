@@ -27,6 +27,13 @@ class GeometryOptions(BaseOptions):
 
     skew_angle: float = 0.0
 
+    angle_offset: float = 0.0
+    """
+    Offset in degrees added to the projection angles when building the
+    reconstruction geometry. This rotates the reconstructed volume about
+    the laminographic axis without modifying the projections themselves.
+    """
+
 
 @dataclasses.dataclass
 class SARTOptions(BaseOptions):

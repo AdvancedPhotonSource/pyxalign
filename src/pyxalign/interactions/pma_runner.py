@@ -387,6 +387,7 @@ class PMAResultsCollection(AlignmentResultsCollection):
             _row(geom_form, "Laminography Angle (deg):", f"{opts.experiment.laminography_angle:.6f}")
             _row(geom_form, "Tilt Angle (deg):", f"{opts.reconstruct.geometry.tilt_angle:.6f}")
             _row(geom_form, "Skew Angle (deg):", f"{opts.reconstruct.geometry.skew_angle:.6f}")
+            _row(geom_form, "Angle Offset (deg):", f"{opts.reconstruct.geometry.angle_offset:.6f}")
         else:
             _row(geom_form, "Options:", "N/A")
         layout.addWidget(geom_group)
