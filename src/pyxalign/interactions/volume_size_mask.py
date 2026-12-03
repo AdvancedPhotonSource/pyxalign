@@ -14,6 +14,7 @@ import numpy as np
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
@@ -134,11 +135,20 @@ class VolumeSizeMaskBuilder(QWidget):
         self.thickness_pixel_label = QLabel()
         self.width_pixel_label = QLabel()
 
+        self.binarize_checkbox = QCheckBox()
+        self.binarize_checkbox.setChecked(self.options.binarize)
+        self.binarize_checkbox.setToolTip(
+            "Threshold the masks into zeros and ones. Unchecked, the masks are "
+            "the path length through the volume normalized by its maximum, "
+            "which tapers off over the fading edges of the projection."
+        )
+
         self.threshold_spinbox = NoScrollDoubleSpinBox()
         self.threshold_spinbox.setRange(0.0, 1.0)
         self.threshold_spinbox.setDecimals(3)
         self.threshold_spinbox.setSingleStep(0.01)
         self.threshold_spinbox.setValue(self.options.threshold)
+        self.threshold_spinbox.setEnabled(self.options.binarize)
 
         self.downsample_spinbox = NoScrollSpinBox()
         self.downsample_spinbox.setRange(AUTOMATIC_DOWNSAMPLE, MAXIMUM_MASK_DOWNSAMPLE)
@@ -182,6 +192,7 @@ class VolumeSizeMaskBuilder(QWidget):
         form_layout.addRow("Volume width (um):", self._with_label(
             self.width_spinbox, self.width_pixel_label
         ))
+        form_layout.addRow("Binarize masks:", self.binarize_checkbox)
         form_layout.addRow("Threshold:", self.threshold_spinbox)
         form_layout.addRow("Downsample:", self._with_label(
             self.downsample_spinbox, self.downsample_label
@@ -205,6 +216,7 @@ class VolumeSizeMaskBuilder(QWidget):
         self.width_spinbox.valueChanged.connect(self._on_volume_changed)
         self.shape_combo.currentIndexChanged.connect(self._on_volume_changed)
         self.threshold_spinbox.valueChanged.connect(self._on_threshold_changed)
+        self.binarize_checkbox.toggled.connect(self._on_binarize_changed)
         self.downsample_spinbox.valueChanged.connect(self._on_volume_changed)
         self.compute_button.clicked.connect(self.compute_masks)
         self.finish_button.clicked.connect(self.finish)
@@ -241,6 +253,7 @@ class VolumeSizeMaskBuilder(QWidget):
             shape=self.shape_combo.currentData(),
             sample_thickness=self.thickness_spinbox.value() * METERS_PER_MICRON,
             volume_width=self.width_spinbox.value() * METERS_PER_MICRON,
+            binarize=self.binarize_checkbox.isChecked(),
             threshold=self.threshold_spinbox.value(),
             downsample=self.get_downsample_from_controls(),
         )
@@ -301,6 +314,15 @@ class VolumeSizeMaskBuilder(QWidget):
         """Redraw the masks when the threshold is changed."""
         self._update_plot()
 
+    def _on_binarize_changed(self, binarize: bool):
+        """Redraw the masks when the binarization is toggled.
+
+        The path lengths do not depend on the binarization, so the masks
+        do not have to be recomputed.
+        """
+        self.threshold_spinbox.setEnabled(binarize)
+        self._update_plot()
+
     def _toggle_play(self):
         """Start or stop cycling through the projections."""
         if self._playing:
@@ -344,6 +366,7 @@ class VolumeSizeMaskBuilder(QWidget):
             self.projections.data,
             idx=value,
             threshold=self.threshold_spinbox.value(),
+            binarize=self.binarize_checkbox.isChecked(),
         )
         if initial:
             for img in (
@@ -361,11 +384,16 @@ class VolumeSizeMaskBuilder(QWidget):
         """Store the binary masks and options in the projections object."""
         self.index_selector.play_timer.stop()
         # The volume parameters cannot have changed since the masks were
-        # computed, so only the threshold needs to be updated.
+        # computed, so only the controls that act on the stored path
+        # lengths need to be updated.
         options = self.options
+        options.binarize = self.binarize_checkbox.isChecked()
         options.threshold = self.threshold_spinbox.value()
         self.projections.options.masks_from_volume_size = options
-        self.projections.masks = clip_masks(self.path_lengths, options.threshold)
+        if options.binarize:
+            self.projections.masks = clip_masks(self.path_lengths, options.threshold)
+        else:
+            self.projections.masks = self.path_lengths
         self.projections.mask_source = MaskSource.VOLUME_SIZE
 
         # Release the large array held by this widget so that the

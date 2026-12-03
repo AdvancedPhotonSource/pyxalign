@@ -728,6 +728,7 @@ def get_masks_from_volume_dimensions(
     forward_project_gpu_indices: Sequence[int] = (0,),
     return_path_lengths: bool = False,
     downsample: Optional[int] = None,
+    binarize: bool = True,
 ) -> np.ndarray:
     """
     Build projection masks from the size of the reconstructed volume.
@@ -739,13 +740,16 @@ def get_masks_from_volume_dimensions(
     length keeps only the regions of each projection that correspond to
     a fully filled part of the volume. The fading edges of the
     projection and the empty region outside of the volume are excluded.
+    Leaving the path lengths unthresholded instead gives soft masks that
+    taper off over the fading edges.
 
     Args:
         n_pix (Sequence[int]): Volume dimensions in pixels, ordered as
             `[width, width, thickness]`.
         shape (VolumeMaskShape): Shape of the filled volume region.
         threshold (float): Masks are set to 1 where the normalized path
-            length is above this value and 0 elsewhere.
+            length is above this value and 0 elsewhere. Ignored when
+            `binarize` is `False`.
         projection_size (Sequence[int]): Size of a single projection in
             pixels, ordered as `(rows, columns)`.
         angles (np.ndarray): Projection angles in degrees, including any
@@ -765,11 +769,15 @@ def get_masks_from_volume_dimensions(
             trades mask edge precision for speed. A value of 1 uses the
             native resolution and `None` chooses the factor
             automatically. See `get_mask_downsample_factor`.
+        binarize (bool): If `True`, the normalized path lengths are
+            thresholded into binary masks. If `False`, they are returned
+            as they are, giving masks that fall off smoothly from 1 in
+            the fully illuminated region to 0 outside of the volume.
 
     Returns:
         Array of shape `(len(angles), *projection_size)` containing the
-        binary masks, or the normalized path lengths when
-        `return_path_lengths` is `True`.
+        binary masks, or the normalized path lengths when `binarize` is
+        `False` or `return_path_lengths` is `True`.
     """
     downsample = get_mask_downsample_factor(downsample, projection_size, n_pix)
     coarse_projection_size, coarse_n_pix, coarse_center_of_rotation = (
@@ -808,6 +816,7 @@ def get_masks_from_volume_dimensions(
     maximum_path_length = path_lengths.max()
     if maximum_path_length > 0:
         path_lengths /= maximum_path_length
+    apply_threshold = binarize and not return_path_lengths
     if downsample > 1:
         # Interpolating the normalized path lengths rather than the
         # thresholded masks keeps the mask edges from becoming blocky.
@@ -815,8 +824,8 @@ def get_masks_from_volume_dimensions(
             path_lengths,
             projection_size,
             downsample,
-            threshold=None if return_path_lengths else threshold,
+            threshold=threshold if apply_threshold else None,
         )
-    if return_path_lengths:
+    if not apply_threshold:
         return path_lengths
     return clip_masks(path_lengths, threshold)

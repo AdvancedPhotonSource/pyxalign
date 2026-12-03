@@ -502,7 +502,9 @@ class Projections:
         `self.options.masks_from_volume_size`. The masks mark the
         regions of each projection where the rays pass entirely through
         the reconstructed volume, excluding the fading edges of the
-        projection and the empty region outside of the volume.
+        projection and the empty region outside of the volume. With
+        `options.binarize` set to `False`, the masks are not
+        thresholded and taper off over those fading edges instead.
 
         To launch the interactive gui for this function, use:
             `gui = pyxalign.gui.launch_volume_size_mask_builder(projections)`.
@@ -531,6 +533,7 @@ class Projections:
             forward_project_gpu_indices=self.options.reconstruct.astra.forward_project_gpu_indices,
             return_path_lengths=return_path_lengths,
             downsample=options.downsample,
+            binarize=options.binarize,
         )
         if return_path_lengths:
             return path_lengths_or_masks

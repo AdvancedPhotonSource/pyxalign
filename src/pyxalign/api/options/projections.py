@@ -166,10 +166,20 @@ class VolumeSizeMaskOptions(BaseOptions):
     `ProjectionOptions.volume_width` and the projection width is used.
     """
 
+    binarize: bool = True
+    """
+    If `True`, the masks are thresholded into zeros and ones. If 
+    `False`, they are left as the path length through the volume 
+    normalized by its maximum, which falls off smoothly from 1 in the 
+    fully illuminated region to 0 outside of the volume, and 
+    `threshold` is unused.
+    """
+
     threshold: float = 0.99
     """
     Masks are set to 1 where the path length through the volume is above
-    `threshold` times the maximum path length, and 0 elsewhere.
+    `threshold` times the maximum path length, and 0 elsewhere. Only 
+    used when `binarize` is `True`.
     """
 
     downsample: Optional[int] = None

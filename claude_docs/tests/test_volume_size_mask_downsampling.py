@@ -48,8 +48,11 @@ def build_projections() -> PhaseProjections:
     return projections
 
 
-def get_masks(projections: PhaseProjections, downsample) -> np.ndarray:
+def get_masks(
+    projections: PhaseProjections, downsample, binarize: bool = True
+) -> np.ndarray:
     projections.options.masks_from_volume_size.downsample = downsample
+    projections.options.masks_from_volume_size.binarize = binarize
     projections.get_masks_from_volume_size()
     return projections.masks.copy()
 
@@ -180,6 +183,42 @@ def test_automatic_downsampling_is_used_by_default():
     print(f"  default factor for {projections.size} projections: {factor}")
 
 
+def test_unbinarized_masks_taper_off():
+    """Without binarization the masks are the normalized path lengths."""
+    projections = build_projections()
+    for downsample in (1, 4):
+        binary = get_masks(projections, downsample=downsample, binarize=True)
+        soft = get_masks(projections, downsample=downsample, binarize=False)
+
+        assert soft.shape == binary.shape, soft.shape
+        assert soft.min() >= 0 and soft.max() <= 1, (soft.min(), soft.max())
+        # The path lengths are normalized by their maximum, so the fully
+        # illuminated region reaches 1. Interpolating the coarse grid can
+        # land just below the peak.
+        assert soft.max() > 0.99, soft.max()
+        # Intermediate values over the fading edges are what distinguishes
+        # these from the binary masks
+        intermediate = np.logical_and(soft > 0.01, soft < 0.98).mean()
+        assert intermediate > 0.01, intermediate
+        # Everything the binary mask keeps is at or above the threshold
+        threshold = projections.options.masks_from_volume_size.threshold
+        assert soft[binary == 1].min() > threshold, soft[binary == 1].min()
+        print(
+            f"  downsample {downsample}: {intermediate:.2%} of pixels partially "
+            f"illuminated, soft mask sums to {soft.sum() / binary.sum():.2f} "
+            "times the binary one"
+        )
+
+
+def test_binarize_does_not_change_the_default():
+    """Binarization stays on unless it is turned off."""
+    projections = build_projections()
+    assert projections.options.masks_from_volume_size.binarize is True
+    masks = get_masks(projections, downsample=None)
+    assert set(np.unique(masks)).issubset({0.0, 1.0})
+    print("  default options give binary masks")
+
+
 if __name__ == "__main__":
     for test in (
         test_automatic_factor_respects_minimum_sizes,
@@ -187,6 +226,8 @@ if __name__ == "__main__":
         test_upsampling_reproduces_a_known_ramp,
         test_downsampled_masks_match_the_native_resolution,
         test_automatic_downsampling_is_used_by_default,
+        test_unbinarized_masks_taper_off,
+        test_binarize_does_not_change_the_default,
     ):
         print(f"{test.__name__}:")
         test()
