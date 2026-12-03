@@ -68,6 +68,13 @@ class ProjectionMatchingAligner(Aligner):
             cp.cuda.Device(self.options.device.gpu.gpu_indices[0]).use()
         # Create the projections object
         projection_options = copy.deepcopy(self.projections.options)
+        projection_options.reconstruct = copy.deepcopy(self.options.reconstruct)
+        if not self.options.override_projection_geometry:
+            # Use tilt and shear angle in projections
+            projection_options.reconstruct.geometry = copy.deepcopy(
+                self.projections.options.reconstruct.geometry
+            )
+
         if self.options.keep_on_gpu:
             set_all_device_options(projection_options, copy.deepcopy(self.options.device))
         projection_options.experiment.pixel_size = self.projections.pixel_size
@@ -76,13 +83,6 @@ class ProjectionMatchingAligner(Aligner):
             crop=self.options.crop,
             mask_downsample_use_gaussian_filter=self.options.downsample.use_gaussian_filter,
         )
-
-        projection_options.reconstruct = copy.deepcopy(self.options.reconstruct)
-        if not self.options.override_projection_geometry:
-            # Use tilt and shear angle in projections
-            projection_options.reconstruct.geometry = copy.deepcopy(
-                self.projections.options.reconstruct.geometry
-            )
 
         center_of_rotation = self.projections.center_of_rotation + np.array(
             [self.options.vertical_offset, self.options.horizontal_offset]
@@ -576,7 +576,7 @@ class ProjectionMatchingAligner(Aligner):
             if self.options.regularization.use_gpu:
                 self.aligned_projections.volume.data[:] = volume_array.get()
             else:
-                self.aligned_projections.volume.data = volume_array
+                self.aligned_projections.volume.data[:] = volume_array
 
     @timer()
     def apply_positivity_constraint(self):

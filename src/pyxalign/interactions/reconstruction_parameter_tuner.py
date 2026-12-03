@@ -97,6 +97,9 @@ class ReconstructionParameterTuner(QWidget):
         # Create the UI
         self.init_ui()
 
+        # Auto-display volume if one is already present
+        self._display_existing_volume()
+
     def init_ui(self):
         """Initialize the user interface."""
         # Main layout: horizontal split
@@ -163,6 +166,19 @@ class ReconstructionParameterTuner(QWidget):
         right_layout = QVBoxLayout()
         right_panel.setLayout(right_layout)
 
+        # Delete button row: right-aligned, above the volume group box
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        self.delete_volume_button = QPushButton("delete volume from memory")
+        self.delete_volume_button.setStyleSheet(
+            "background-color: #C0392B; color: white; font-size: 11pt; padding: 4px 14px;"
+        )
+        self.delete_volume_button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self.delete_volume_button.clicked.connect(self.on_delete_volume_clicked)
+        self.delete_volume_button.setVisible(False)
+        button_row.addWidget(self.delete_volume_button)
+        right_layout.addLayout(button_row)
+
         # Create group box for volume display
         volume_group = QGroupBox("3D Reconstruction Volume")
         volume_group.setStyleSheet("QGroupBox { font-size: 13pt; font-weight: bold; }")
@@ -176,7 +192,6 @@ class ReconstructionParameterTuner(QWidget):
         volume_group_layout.addWidget(self.viewer_container)
         volume_group.setLayout(volume_group_layout)
 
-        # Add volume group to right panel
         right_layout.addWidget(volume_group)
 
         # Add left and right panels to main layout
@@ -427,12 +442,15 @@ class ReconstructionParameterTuner(QWidget):
         self.width_meters_spinbox.setMinimum(0.0)
         self.width_meters_spinbox.setMaximum(1.0)
         self.width_meters_spinbox.setSingleStep(1e-6)
-        # Handle None value
+        # Fall back to the projection width so the meters width type is usable
+        # as soon as it is selected, instead of starting at an invalid zero.
         width_meters_value = self.phase_projections.options.volume_width.width_meters
-        if width_meters_value is not None:
-            self.width_meters_spinbox.setValue(width_meters_value)
-        else:
-            self.width_meters_spinbox.setValue(0.0)
+        if width_meters_value is None:
+            width_meters_value = (
+                self.phase_projections.data.shape[2] * self.phase_projections.pixel_size
+            )
+            self.phase_projections.options.volume_width.width_meters = width_meters_value
+        self.width_meters_spinbox.setValue(width_meters_value)
         self.width_meters_spinbox.setStyleSheet("font-size: 11pt;")
         self.width_meters_spinbox.valueChanged.connect(self.on_width_meters_changed)
         self.width_meters_layout.addWidget(self.width_meters_label)
@@ -519,10 +537,33 @@ class ReconstructionParameterTuner(QWidget):
         skew_angle_layout.addWidget(self.skew_angle_spinbox)
         skew_angle_layout.addStretch()
 
+        # Angle offset spinbox
+        angle_offset_layout = QHBoxLayout()
+        angle_offset_label = QLabel("Angle Offset (degrees):")
+        angle_offset_label.setStyleSheet("font-size: 11pt;")
+        self.angle_offset_spinbox = QDoubleSpinBox()
+        self.angle_offset_spinbox.setDecimals(6)
+        self.angle_offset_spinbox.setMinimum(-360.0)
+        self.angle_offset_spinbox.setMaximum(360.0)
+        self.angle_offset_spinbox.setSingleStep(0.1)
+        self.angle_offset_spinbox.setValue(
+            self.phase_projections.options.reconstruct.geometry.angle_offset
+        )
+        self.angle_offset_spinbox.setToolTip(
+            "Rotates the reconstructed volume by adding this offset to the "
+            "projection angles. The projections themselves are unchanged."
+        )
+        self.angle_offset_spinbox.setStyleSheet("font-size: 11pt;")
+        self.angle_offset_spinbox.valueChanged.connect(self.on_angle_offset_changed)
+        angle_offset_layout.addWidget(angle_offset_label)
+        angle_offset_layout.addWidget(self.angle_offset_spinbox)
+        angle_offset_layout.addStretch()
+
         # Add angle controls to geometry group layout
         geom_layout.addLayout(lamino_angle_layout)
         geom_layout.addLayout(tilt_angle_layout)
         geom_layout.addLayout(skew_angle_layout)
+        geom_layout.addLayout(angle_offset_layout)
         geom_group.setLayout(geom_layout)
 
         # Add method, size, cor, and geometry groups to basic tab
@@ -550,6 +591,7 @@ class ReconstructionParameterTuner(QWidget):
                 "astra.algorithm_type",
                 "geometry.tilt_angle",
                 "geometry.skew_angle",
+                "geometry.angle_offset",
                 "geometry",
             ],
             open_panels_list=["astra", "geometry"],
@@ -848,6 +890,10 @@ class ReconstructionParameterTuner(QWidget):
         """Update skew angle when spinbox value changes."""
         self.phase_projections.options.reconstruct.geometry.skew_angle = value
 
+    def on_angle_offset_changed(self, value: float):
+        """Update the reconstruction angle offset when spinbox value changes."""
+        self.phase_projections.options.reconstruct.geometry.angle_offset = value
+
     def open_point_selector(self):
         """Open the point selector window for selecting center of rotation."""
         initial_center = (
@@ -999,10 +1045,42 @@ class ReconstructionParameterTuner(QWidget):
             # Reset post-processing values to defaults
             self.reset_postprocessing_values()
 
+            self.delete_volume_button.setVisible(True)
+
         finally:
             # Re-enable button
             self.reconstruct_button.setEnabled(True)
             self.reconstruct_button.setText("Run 3D Reconstruction")
+
+    def on_delete_volume_clicked(self):
+        """Delete the volume array from memory, clear the display, and release ASTRA objects."""
+        self.phase_projections.volume.data = None
+        if self.array_viewer is not None:
+            self.viewer_layout.removeWidget(self.array_viewer)
+            self.array_viewer.deleteLater()
+            self.array_viewer = None
+        self.phase_projections.volume.clear_astra_objects()
+        self.delete_volume_button.setVisible(False)
+        self.update_postprocessing_controls_state(enabled=False)
+
+    def _display_existing_volume(self):
+        """Display volume data already present at phase_projections.volume.data."""
+        if (
+            self.phase_projections.volume is not None
+            and self.phase_projections.volume.data is not None
+        ):
+            self.array_viewer = ArrayViewer(
+                array3d=self.phase_projections.volume.data,
+                options=ArrayViewerOptions(
+                    slider_axis=0,
+                    start_index=int(self.phase_projections.volume.data.shape[0] / 2),
+                ),
+                hide_axis_controls=False,
+                include_array_saving_widget=True,
+            )
+            self.viewer_layout.addWidget(self.array_viewer)
+            self.delete_volume_button.setVisible(True)
+            self.update_postprocessing_controls_state(enabled=True)
 
     def start(self):
         """Show the widget."""

@@ -30,6 +30,7 @@ from .projections import (
     ProjectionOptions,
     ProjectionTransformOptions,
     ProbePositionMaskOptions,
+    VolumeSizeMaskOptions,
     VolumeWidthOptions,
 )
 from .reconstruct import (
@@ -58,6 +59,7 @@ from .plotting import (
 )
 from .roi import ROIOptions, RectangularROIOptions
 from .tests import CITestOptions
+from .missing_cone import FillMissingConeOptions
 
 __all__ = [
     "DeviceOptions",
@@ -83,6 +85,7 @@ __all__ = [
     "ProjectionOptions",
     "ProjectionTransformOptions",
     "ProbePositionMaskOptions",
+    "VolumeSizeMaskOptions",
     "ReconstructOptions",
     "FilterOptions",
     "AstraOptions",
@@ -101,6 +104,7 @@ __all__ = [
     "ArrayViewerOptions",
     "ProjectionViewerOptions",
     "CITestOptions",
+    "FillMissingConeOptions",
     "utils",
     "ROIOptions",
     "RectangularROIOptions",

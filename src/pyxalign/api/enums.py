@@ -134,3 +134,29 @@ class MaskSource(StrEnum):
     PROBE_POSITIONS = auto()
     ROI = auto()
     MORPHOLOGY = auto()
+    VOLUME_SIZE = auto()
+
+
+class VolumeMaskShape(StrEnum):
+    """Shape of the reconstructed volume used to build projection masks."""
+
+    CYLINDER = auto()
+    """Cylinder inscribed in the reconstruction array, matching the circular
+    window that is applied to reconstructed volumes. Gives the same mask for
+    every projection angle."""
+
+    BOX = auto()
+    """The full rectangular reconstruction array. The mask varies with the
+    projection angle because the corners of the box rotate through the beam."""
+
+
+class BlendMode(StrEnum):
+    LINEAR = auto()
+    AVERAGE = auto()
+    MAX = auto()
+    OVERWRITE = auto()
+
+
+class OffsetMethod(StrEnum):
+    PHASE_CORRELATION = auto()
+    KNOWN_OVERLAP = auto()

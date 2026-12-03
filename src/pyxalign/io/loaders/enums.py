@@ -12,6 +12,7 @@ class ExperimentType(StrEnum):
     BEAMLINE_2IDD_PTYCHO_PEAR = "2-ID-D: PEAR ptychography files"
     BEAMLINE_12IDE_PTYCHO_PEAR = "12-ID-E: PEAR ptychography files"
     BEAMLINE_2IDE_XRF = "2-ID-E: XRF"
+    MIMID_SIMULATION = "mimid: simulated laminography data"
     # BEAMLINE_2IDE_PTYCHO = "2-ID-E: ptycho"
     # BEAMLINE_2IDD_PTYCHO = "2-ID-D: ptycho"
     # BEAMLINE_12IDE_PTYCHO = "12-ID-E: ptycho"

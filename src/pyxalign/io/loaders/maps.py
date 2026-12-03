@@ -3,6 +3,7 @@ from typing import Union
 from pyxalign.io.loaders.pear.fold_slice_loader_2 import FoldSliceLoaderVersion2
 from pyxalign.io.loaders.pear.fold_slice_loader_1 import FoldSliceLoaderVersion1
 
+import pyxalign.io.loaders.mimid.options as mimid_options
 import pyxalign.io.loaders.pear.options as pear_options
 import pyxalign.io.loaders.xrf.options as xrf_options
 
@@ -41,6 +42,7 @@ def get_loader_options_by_enum(key: ExperimentType) -> OptionsClass:
         ),
         ExperimentType.BEAMLINE_2IDE_XRF: xrf_options.XRF2IDELoadOptions(),
         ExperimentType.BEAMLINE_12IDE_PTYCHO_PEAR: pear_options.Ptycho12IDELoadOptions(),
+        ExperimentType.MIMID_SIMULATION: mimid_options.MimidLoadOptions(),
     }[key]
 
 
@@ -55,6 +57,8 @@ def get_experiment_type_enum_from_options(options: OptionsClass) -> ExperimentTy
         return ExperimentType.BEAMLINE_2IDE_XRF
     elif isinstance(options, pear_options.Ptycho12IDELoadOptions):
         return ExperimentType.BEAMLINE_12IDE_PTYCHO_PEAR
+    elif isinstance(options, mimid_options.MimidLoadOptions):
+        return ExperimentType.MIMID_SIMULATION
 
     # # above part doesn't run right when using reloading features during development
     # # other users pls ignore

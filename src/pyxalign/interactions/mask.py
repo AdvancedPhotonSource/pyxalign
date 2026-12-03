@@ -84,16 +84,19 @@ class PGCanvas(QWidget):
         projections: np.ndarray,
         idx: int,
         threshold: float,
+        binarize: bool = True,
     ) -> None:
         """Update displayed images for frame *idx* and *threshold*.
 
-        The logic matches the former Matplotlib implementation.
+        The logic matches the former Matplotlib implementation. When
+        *binarize* is `False` the masks are displayed as they are,
+        without applying *threshold*.
         """
-        # build binary mask clip
         clipped_masks = (masks[idx] * 1).copy()
-        clip_idx = clipped_masks > threshold
-        clipped_masks[:] = 0
-        clipped_masks[clip_idx] = 1
+        if binarize:
+            clip_idx = clipped_masks > threshold
+            clipped_masks[:] = 0
+            clipped_masks[clip_idx] = 1
 
         # projection processing: amplitude or angle
         if np.isrealobj(projections[0, 0, 0]):
@@ -282,24 +285,24 @@ class ThresholdSelector(QWidget):
         # Stop any playback
         self.timer.stop()
 
-        # Convert masks to binary using final threshold
-        wrapped_clip_masks = loading_bar_wrapper("Constructing masks...")(func=clip_masks)
-        self.masks = wrapped_clip_masks(self.masks, self.threshold)
+        # Convert masks to binary using final threshold (in-place; no thread needed).
+        clipped = clip_masks(self.masks, self.threshold)
 
-        # update Projection object masks
-        new_masks = self.masks
-        if self.projections.masks is None or self.projections.masks.shape != new_masks.shape:
-            self.projections.masks = new_masks
-        else:
-            self.projections.masks[:] = new_masks
+        # Replace projections.masks (always assign, never copy in-place; the in-place
+        # path kept self.masks and projections.masks as separate allocations, preventing
+        # the large float array from being freed when the widget closes).
+        self.projections.masks = clipped
         # update threshold in projection options and record mask source
         self.projections.options.mask_from_positions.threshold = self.threshold
         self.projections.mask_source = MaskSource.PROBE_POSITIONS
-        # print selected threshold value
         print(f"Selected threshold value: {self.threshold}")
 
+        # Release the large masks array from ThresholdSelector; projections.masks now
+        # holds the only reference, so it will be freed when the caller reassigns it.
+        self.masks = None
+
         # Emit and close
-        self.masks_created.emit(self.masks)
+        self.masks_created.emit(self.projections.masks)
         self.close()
 
 

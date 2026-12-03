@@ -43,7 +43,9 @@ from pyxalign.transformations.helpers import force_rectangular_roi_in_bounds
 from pyxalign.mask import (
     build_masks_from_threshold,
     get_masks_from_roi,
+    get_masks_from_volume_dimensions,
     get_simulated_probe_for_masks,
+    get_volume_dimensions_in_pixels,
 )
 from pyxalign.io.utils import load_list_of_arrays_or_str
 from pyxalign.io.save import save_generic_data_structure_to_h5
@@ -194,12 +196,46 @@ class Projections:
         # calculate volume size
         n_lateral_pixels = self.data.shape[2]
         if self.options.volume_width.use_custom_width:
-            n_lateral_pixels *= self.options.volume_width.multiplier
+            n_lateral_pixels = self._custom_lateral_width_in_pixels(n_lateral_pixels)
         n_pix = np.array(
             [n_lateral_pixels, n_lateral_pixels, sample_thickness / self.pixel_size]
         )
         # n_pix = round_to_divisor(n_pix, "ceil", divisor)
         return np.ceil(n_pix).astype(int)
+
+    def _custom_lateral_width_in_pixels(self, projection_width_pixels: int) -> float:
+        """Compute the custom reconstruction width, in pixels.
+
+        The width is specified either as a multiple of the projection width or
+        as a physical width in meters, depending on
+        `options.volume_width.width_type`.
+
+        Args:
+            projection_width_pixels: Width of the projections, in pixels, used
+                as the reference for the `MULTIPLIER` width type.
+
+        Returns:
+            The reconstructed volume width in pixels (not yet rounded).
+
+        Raises:
+            ValueError: If the `METERS` width type is selected but
+                `options.volume_width.width_meters` is not a positive number,
+                or if the width type is not recognized.
+        """
+        volume_width = self.options.volume_width
+        if volume_width.width_type == enums.VolumeWidthTypes.MULTIPLIER:
+            return projection_width_pixels * volume_width.multiplier
+        if volume_width.width_type == enums.VolumeWidthTypes.METERS:
+            if volume_width.width_meters is None or volume_width.width_meters <= 0:
+                raise ValueError(
+                    "options.volume_width.width_meters must be a positive number "
+                    f"when width_type is {enums.VolumeWidthTypes.METERS}, but it is "
+                    f"{volume_width.width_meters}."
+                )
+            return volume_width.width_meters / self.pixel_size
+        raise ValueError(
+            f"Unrecognized volume width type: {volume_width.width_type}."
+        )
 
     @property
     def size(self):
@@ -438,6 +474,75 @@ class Projections:
         print("Updated masks, used mask ROI options:")
         print_options(updated_roi_options, include_class_name=False)
 
+    @property
+    def default_volume_width_meters(self) -> float:
+        """Width of the reconstructed volume in meters."""
+        return self.reconstructed_object_dimensions[0] * self.pixel_size
+
+    def get_volume_dimensions_for_masks(self) -> np.ndarray:
+        """
+        Get the volume dimensions used to build masks from the volume
+        size, resolving any values left unset in
+        `self.options.masks_from_volume_size`.
+
+        Returns:
+            Volume dimensions in pixels as `[width, width, thickness]`.
+        """
+        return get_volume_dimensions_in_pixels(
+            options=self.options.masks_from_volume_size,
+            default_thickness=self.options.experiment.sample_thickness,
+            default_width=self.default_volume_width_meters,
+            pixel_size=self.pixel_size,
+        )
+
+    @timer()
+    def get_masks_from_volume_size(self, return_path_lengths: bool = False) -> Optional[np.ndarray]:
+        """
+        Create masks using the parameters in
+        `self.options.masks_from_volume_size`. The masks mark the
+        regions of each projection where the rays pass entirely through
+        the reconstructed volume, excluding the fading edges of the
+        projection and the empty region outside of the volume. With
+        `options.binarize` set to `False`, the masks are not
+        thresholded and taper off over those fading edges instead.
+
+        To launch the interactive gui for this function, use:
+            `gui = pyxalign.gui.launch_volume_size_mask_builder(projections)`.
+
+        Args:
+            return_path_lengths (bool): If `True`, the normalized path
+                lengths through the volume are returned instead of being
+                thresholded and stored in `self.masks`.
+
+        Returns:
+            The normalized path lengths when `return_path_lengths` is
+            `True`, otherwise `None`.
+        """
+        options = self.options.masks_from_volume_size
+        geometry_options = self.options.reconstruct.geometry
+        path_lengths_or_masks = get_masks_from_volume_dimensions(
+            n_pix=self.get_volume_dimensions_for_masks(),
+            shape=options.shape,
+            threshold=options.threshold,
+            projection_size=self.size,
+            angles=self.angles + geometry_options.angle_offset,
+            center_of_rotation=self.center_of_rotation,
+            lamino_angle=self.options.experiment.laminography_angle,
+            tilt_angle=geometry_options.tilt_angle,
+            skew_angle=geometry_options.skew_angle,
+            forward_project_gpu_indices=self.options.reconstruct.astra.forward_project_gpu_indices,
+            return_path_lengths=return_path_lengths,
+            downsample=options.downsample,
+            binarize=options.binarize,
+        )
+        if return_path_lengths:
+            return path_lengths_or_masks
+        self.masks = path_lengths_or_masks
+        self.mask_source = MaskSource.VOLUME_SIZE
+        print("Updated masks, used volume size mask options:")
+        print_options(options, include_class_name=False)
+        return None
+
     def drop_projections(self, remove_scans: list[int], repin_array: bool = False):
         "Permanently remove specific projections from object"
         # keep_idx = [i for i in range(0, self.n_projections) if i not in remove_idx]
@@ -464,11 +569,19 @@ class Projections:
                 self.dropped_file_paths[self.scan_numbers[i]] = self.file_paths[i]
 
         def return_modified_array(arr, repin_array: bool):
-            if gpu_utils.is_pinned(self.data) and repin_array:
-                # Repin data if it was already pinned
-                arr = gpu_utils.pin_memory(arr[keep_idx])
-            else:
-                arr = arr[keep_idx]
+            if gpu_utils.is_pinned(arr):
+                # Pinned memory cannot be resized in-place; must allocate new buffer
+                result = (
+                    gpu_utils.pin_memory(arr[keep_idx]) if repin_array else arr[keep_idx].copy()
+                )
+                return result
+            # Compact rows forward in-place: keep_idx is sorted ascending so new_i <= old_i
+            # always holds — no row is overwritten before it is read.
+            # Peak extra memory: one projection frame (the implicit row copy buffer).
+            for new_i, old_i in enumerate(keep_idx):
+                if new_i != old_i:
+                    arr[new_i] = arr[old_i]
+            arr.resize((len(keep_idx),) + arr.shape[1:], refcheck=False)
             return arr
 
         # Remove projections
@@ -790,6 +903,14 @@ class Projections:
             reference_lamino_angle = F[group]["options/experiment/laminography_angle"][()]
             reference_tilt_angle = F[group]["options/reconstruct/geometry/tilt_angle"][()]
             reference_skew_angle = F[group]["options/reconstruct/geometry/skew_angle"][()]
+            # Files written before the angle offset option existed don't
+            # have this dataset.
+            angle_offset_dataset = F[group].get(
+                "options/reconstruct/geometry/angle_offset"
+            )
+            reference_angle_offset = (
+                None if angle_offset_dataset is None else angle_offset_dataset[()]
+            )
         reference_shift = np.sum(past_shifts, 0).astype(r_type)
         # get new shift and scan numbers to drop
         shared_scan_numbers, new_shift = get_shift_from_different_resolution_alignment(
@@ -842,6 +963,11 @@ class Projections:
             self.options.reconstruct.geometry.skew_angle = reference_skew_angle
             self.options.experiment.laminography_angle = reference_lamino_angle
             self.options.experiment.sample_thickness = reference_sample_thickness
+
+        # A zero angle offset in the reference file is treated as "not
+        # set", so it never overwrites an offset already configured here.
+        if reference_angle_offset is not None and reference_angle_offset != 0:
+            self.options.reconstruct.geometry.angle_offset = reference_angle_offset
 
         return new_shift
 
