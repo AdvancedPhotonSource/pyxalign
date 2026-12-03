@@ -406,6 +406,8 @@ class PMAResultsCollection(AlignmentResultsCollection):
                 mask_opts_widget = OptionsDisplayWidget(opts.masks_from_roi)
             elif mask_source == MaskSource.MORPHOLOGY:
                 mask_opts_widget = OptionsDisplayWidget(opts.masks_from_morphology)
+            elif mask_source == MaskSource.VOLUME_SIZE:
+                mask_opts_widget = OptionsDisplayWidget(opts.masks_from_volume_size)
             else:
                 mask_opts_widget = None
             if mask_opts_widget is not None:

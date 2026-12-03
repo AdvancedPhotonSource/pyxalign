@@ -30,6 +30,7 @@ from .projections import (
     ProjectionOptions,
     ProjectionTransformOptions,
     ProbePositionMaskOptions,
+    VolumeSizeMaskOptions,
     VolumeWidthOptions,
 )
 from .reconstruct import (
@@ -84,6 +85,7 @@ __all__ = [
     "ProjectionOptions",
     "ProjectionTransformOptions",
     "ProbePositionMaskOptions",
+    "VolumeSizeMaskOptions",
     "ReconstructOptions",
     "FilterOptions",
     "AstraOptions",

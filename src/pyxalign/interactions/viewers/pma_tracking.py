@@ -105,6 +105,7 @@ _MASK_TAB_PATHS = (
     "mask_source",
     "mask_from_positions",
     "masks_from_roi",
+    "masks_from_volume_size",
 )
 
 _HIGHLIGHT_COLOR = QColor("#b00020")
@@ -239,7 +240,8 @@ Three tabs show the inputs that shaped the selected run:
 - **PMA Options** — the `ProjectionMatchingOptions` passed to PMA.
 - **3D Volume Options** — `experiment.sample_thickness`, `volume_width`,
   `reconstruct.geometry`, `center_of_rotation`.
-- **Mask Options** — `mask_source`, `mask_from_positions`, `masks_from_roi`.
+- **Mask Options** — `mask_source`, `mask_from_positions`, `masks_from_roi`,
+  `masks_from_volume_size`.
 
 Parameters that vary across the visible chain are bolded in red.
 

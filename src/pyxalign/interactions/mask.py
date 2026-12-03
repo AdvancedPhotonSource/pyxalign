@@ -84,16 +84,19 @@ class PGCanvas(QWidget):
         projections: np.ndarray,
         idx: int,
         threshold: float,
+        binarize: bool = True,
     ) -> None:
         """Update displayed images for frame *idx* and *threshold*.
 
-        The logic matches the former Matplotlib implementation.
+        The logic matches the former Matplotlib implementation. When
+        *binarize* is `False` the masks are displayed as they are,
+        without applying *threshold*.
         """
-        # build binary mask clip
         clipped_masks = (masks[idx] * 1).copy()
-        clip_idx = clipped_masks > threshold
-        clipped_masks[:] = 0
-        clipped_masks[clip_idx] = 1
+        if binarize:
+            clip_idx = clipped_masks > threshold
+            clipped_masks[:] = 0
+            clipped_masks[clip_idx] = 1
 
         # projection processing: amplitude or angle
         if np.isrealobj(projections[0, 0, 0]):
