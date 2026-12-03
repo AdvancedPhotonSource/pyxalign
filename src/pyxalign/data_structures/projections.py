@@ -530,6 +530,7 @@ class Projections:
             skew_angle=geometry_options.skew_angle,
             forward_project_gpu_indices=self.options.reconstruct.astra.forward_project_gpu_indices,
             return_path_lengths=return_path_lengths,
+            downsample=options.downsample,
         )
         if return_path_lengths:
             return path_lengths_or_masks

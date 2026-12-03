@@ -172,6 +172,18 @@ class VolumeSizeMaskOptions(BaseOptions):
     `threshold` times the maximum path length, and 0 elsewhere.
     """
 
+    downsample: Optional[int] = None
+    """
+    Factor by which the geometry is shrunk before forward projecting. 
+    The path lengths are interpolated back onto the full resolution 
+    grid afterwards, so the masks are returned at the projection size 
+    either way, with their edges placed to within roughly `downsample` 
+    pixels. Forward projection cost scales with the cube of this 
+    factor. Use 1 to build the masks at the native resolution, or 
+    `None` to choose the factor automatically from the projection and 
+    volume size.
+    """
+
 
 @dataclasses.dataclass
 class FSCOptions(BaseOptions):

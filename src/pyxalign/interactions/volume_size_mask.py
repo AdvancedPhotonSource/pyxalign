@@ -26,7 +26,11 @@ from PyQt5.QtWidgets import (
 
 import pyxalign.data_structures.projections as p
 from pyxalign.api.enums import MaskSource, VolumeMaskShape
-from pyxalign.interactions.custom import NoScrollDoubleSpinBox, action_button_style_sheet
+from pyxalign.interactions.custom import (
+    NoScrollDoubleSpinBox,
+    NoScrollSpinBox,
+    action_button_style_sheet,
+)
 from pyxalign.interactions.mask import PGCanvas
 from pyxalign.interactions.utils.loading_display_tools import loading_bar_wrapper
 from pyxalign.interactions.utils.misc import (
@@ -34,9 +38,16 @@ from pyxalign.interactions.utils.misc import (
     switch_to_matplotlib_qt_backend,
 )
 from pyxalign.interactions.viewers.base import IndexSelectorWidget
-from pyxalign.mask import clip_masks
+from pyxalign.mask import (
+    MAXIMUM_MASK_DOWNSAMPLE,
+    clip_masks,
+    get_mask_downsample_factor,
+)
 
 METERS_PER_MICRON = 1e-6
+
+AUTOMATIC_DOWNSAMPLE = 0
+"""Downsample spinbox value standing for the automatically chosen factor."""
 
 
 class NoScrollComboBox(QComboBox):
@@ -129,6 +140,21 @@ class VolumeSizeMaskBuilder(QWidget):
         self.threshold_spinbox.setSingleStep(0.01)
         self.threshold_spinbox.setValue(self.options.threshold)
 
+        self.downsample_spinbox = NoScrollSpinBox()
+        self.downsample_spinbox.setRange(AUTOMATIC_DOWNSAMPLE, MAXIMUM_MASK_DOWNSAMPLE)
+        self.downsample_spinbox.setSpecialValueText("auto")
+        self.downsample_spinbox.setValue(
+            self.options.downsample
+            if self.options.downsample is not None
+            else AUTOMATIC_DOWNSAMPLE
+        )
+        self.downsample_spinbox.setToolTip(
+            "Build the masks from a volume shrunk by this factor and interpolate "
+            "them back up to the projection size. Larger factors are faster and "
+            "place the mask edges less precisely."
+        )
+        self.downsample_label = QLabel()
+
         self.compute_button = QPushButton("Compute Masks")
         self.compute_button.setStyleSheet(action_button_style_sheet)
 
@@ -157,6 +183,9 @@ class VolumeSizeMaskBuilder(QWidget):
             self.width_spinbox, self.width_pixel_label
         ))
         form_layout.addRow("Threshold:", self.threshold_spinbox)
+        form_layout.addRow("Downsample:", self._with_label(
+            self.downsample_spinbox, self.downsample_label
+        ))
         parameter_group.setLayout(form_layout)
 
         button_layout = QHBoxLayout()
@@ -176,6 +205,7 @@ class VolumeSizeMaskBuilder(QWidget):
         self.width_spinbox.valueChanged.connect(self._on_volume_changed)
         self.shape_combo.currentIndexChanged.connect(self._on_volume_changed)
         self.threshold_spinbox.valueChanged.connect(self._on_threshold_changed)
+        self.downsample_spinbox.valueChanged.connect(self._on_volume_changed)
         self.compute_button.clicked.connect(self.compute_masks)
         self.finish_button.clicked.connect(self.finish)
         self.index_selector.slider.valueChanged.connect(self._update_plot)
@@ -212,8 +242,14 @@ class VolumeSizeMaskBuilder(QWidget):
             sample_thickness=self.thickness_spinbox.value() * METERS_PER_MICRON,
             volume_width=self.width_spinbox.value() * METERS_PER_MICRON,
             threshold=self.threshold_spinbox.value(),
+            downsample=self.get_downsample_from_controls(),
         )
         return options
+
+    def get_downsample_from_controls(self) -> Optional[int]:
+        """Get the downsampling factor set in the gui, or `None` for auto."""
+        value = self.downsample_spinbox.value()
+        return None if value == AUTOMATIC_DOWNSAMPLE else value
 
     def _on_volume_changed(self):
         """Handle an edit of the volume shape or size.
@@ -237,6 +273,14 @@ class VolumeSizeMaskBuilder(QWidget):
         )
         self.width_pixel_label.setText(f"= {width_pixels} pixels")
         self.thickness_pixel_label.setText(f"= {thickness_pixels} pixels")
+        downsample = get_mask_downsample_factor(
+            self.get_downsample_from_controls(),
+            self.projections.size,
+            [width_pixels, width_pixels, thickness_pixels],
+        )
+        self.downsample_label.setText(
+            f"= edges placed to within about {downsample} pixels"
+        )
 
     # ------------------------------------------------------------------ #
     # Mask calculation and display
