@@ -744,18 +744,29 @@ class ProjectionViewer(MultiThreadedWidget):
             print(f"Updated settings of {mask_options}:")
             print_options(getattr(self.projections.options, mask_options))
 
+    def available_array_names(self) -> list[str]:
+        """List the arrays that can currently be displayed, in display order.
+
+        Returns:
+            Names of the selectable arrays, which depend on whether masks and
+            forward projections are available.
+        """
+        has_masks = self.projections.masks is not None
+        array_names = [self.projections_name]
+        if has_masks:
+            array_names += [self.masks_name, self.projections_plus_masks_name]
+        if self.has_forward_projection():
+            array_names += [self.forward_projections_name, self.residuals_name]
+            if has_masks:
+                array_names += [self.residuals_plus_masks_name]
+        return array_names
+
     def update_array_selector(self):
-        add_masks = self.projections.masks is not None and (
-            self.masks_name not in self.array_names
-        )
-        add_forward_projection = self.has_forward_projection() and (
-            self.forward_projections_name not in self.array_names
-        )
-        add_buttons = []
-        if add_masks:
-            add_buttons += [self.masks_name, self.projections_plus_masks_name]
-        if add_forward_projection:
-            add_buttons += [self.forward_projections_name, self.residuals_name]
+        add_buttons = [
+            array_name
+            for array_name in self.available_array_names()
+            if array_name not in self.array_names
+        ]
         self.array_names += add_buttons
         for array_name in add_buttons:
             self.add_button_to_group(array_name)
@@ -765,14 +776,9 @@ class ProjectionViewer(MultiThreadedWidget):
         self.masks_name = "masks"
         self.projections_plus_masks_name = "projections + masks"
         self.forward_projections_name = "forward projections"
-        self.residuals_name = "projections - forward projections"
-        self.array_names = [self.projections_name]
-        if self.projections.masks is not None:
-            self.array_names += [self.masks_name]
-            self.array_names += [self.projections_plus_masks_name]
-        if self.has_forward_projection():
-            self.array_names += [self.forward_projections_name]
-            self.array_names += [self.residuals_name]
+        self.residuals_name = "projection diff"
+        self.residuals_plus_masks_name = "projection diff + masks"
+        self.array_names = self.available_array_names()
 
         # Build button group
         self.radio_button_dict: dict[str, QRadioButton] = {}
@@ -824,12 +830,23 @@ class ProjectionViewer(MultiThreadedWidget):
         elif checked_button_name == self.forward_projections_name:
             self.array_viewer.array3d = self.projections.volume.forward_projections.data
         elif checked_button_name == self.residuals_name:
-            projections = return_cpu_array(self.projections.data)
+            self.array_viewer.array3d = self.compute_residuals()
+        elif checked_button_name == self.residuals_plus_masks_name:
+            self.array_viewer.process_func = lambda x: x
             self.array_viewer.array3d = (
-                projections - self.projections.volume.forward_projections.data
+                return_cpu_array(self.projections.masks) + self.compute_residuals()
             )
         # update the viewer display
         self.array_viewer.refresh_frame()
+
+    def compute_residuals(self) -> np.ndarray:
+        """Compute the difference between the projections and forward projections.
+
+        Returns:
+            The projection difference, on the CPU.
+        """
+        projections = return_cpu_array(self.projections.data)
+        return projections - self.projections.volume.forward_projections.data
 
     def refresh_array_viewer(self):
         """Reinitialize the array viewer after a shift has been applied or undone."""

@@ -161,6 +161,7 @@ class XRFProjectionsViewer(MultiThreadedWidget):
             hide_buttons_list += [
                 self.projection_viewer.masks_name,
                 self.projection_viewer.projections_plus_masks_name,
+                self.projection_viewer.residuals_plus_masks_name,
             ]
         if self.projection_viewer.has_forward_projection():
             hide_buttons_list += [self.projection_viewer.forward_projections_name]
